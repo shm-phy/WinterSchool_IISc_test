@@ -1,0 +1,125 @@
+# LAMMPS input script for thermal conductivity of CALF-20
+
+units       real
+variable    t equal 230
+variable    T equal 300
+variable    Pstart equal 0.0 # atm in real unit of lammps
+variable    Pstop equal 1.0 # atm in real unit of lammps ( 1 atm = 1.01325 bar )
+variable    dt equal 0.5 #timestep of integration 0.5 fs
+variable    ps_unit equal 2000 # time step for 1 ps
+
+variable    rstrt_freq equal ${ps_unit}*10 #(10 ps = 10/1000 ns) 
+                                           #write restart information every 10 ps
+
+variable    eql_run equal ${ps_unit}*10 # 1000 ps = 1 ns
+variable    W equal ${ps_unit}*0.2 #(thermo output at every 0.2 ps after)
+
+variable    dump_for_trj_show equal ${ps_unit}*0.5 #( dumping frequency :0.5ps, just to see the trajectory,
+                                                   #  total trajectories = 500ps / 0.5ps = 1000 )
+variable    TimePs equal "time/1000.0"
+
+#---------- Variables realted to box geometry ----------#
+variable        Xlo equal xlo
+variable        Xhi equal xhi
+variable        Lx equal lx
+variable        Ylo equal ylo
+variable        Yhi equal yhi
+variable        Ly equal ly
+variable        Zlo equal zlo
+variable        Zhi equal zhi
+variable        Lz equal lz
+variable        XY equal xy
+variable        XZ equal xz
+variable        YZ equal yz
+variable        Vol equal vol
+#---------- Variables realted to box geometry ----------#
+
+# setup problem
+dimension       3
+boundary        p p p
+atom_style      full
+
+## system specific potentials, grouping here ##
+
+#pair_style      hybrid/overlay buck/coul/long 11.0 lj/cut 11.0
+#pair_style      lj/cut/coul/long 12.500
+pair_style      hybrid/overlay lj/cut 12.500 coul/long 12.500
+
+bond_style      harmonic
+angle_style     hybrid cosine/periodic fourier
+dihedral_style  harmonic
+improper_style  fourier
+kspace_style    ewald 0.000001
+
+pair_modify     tail yes mix arithmetic
+dielectric      1.0
+special_bonds   lj/coul 0.0 0.0 1.0
+box tilt        large
+
+read_data       data.CALF-20
+
+pair_coeff      1 1 lj/cut 0.124 2.46155 12.5
+pair_coeff      1 2 lj/cut 0.0924986 2.86112 12.5
+pair_coeff      1 3 lj/cut 0.0862554 2.78985 12.5
+pair_coeff      1 4 lj/cut 0.114105 2.9462 12.5
+pair_coeff      1 5 lj/cut 0.0738647 2.51634 12.5
+pair_coeff      2 2 lj/cut 0.069 3.26069 12.5
+pair_coeff      2 3 lj/cut 0.0643428 3.18942 12.5
+pair_coeff      2 4 lj/cut 0.0851176 3.34577 12.5
+pair_coeff      2 5 lj/cut 0.0550999 2.91591 12.5
+pair_coeff      3 3 lj/cut 0.06 3.11815 12.5
+pair_coeff      3 4 lj/cut 0.0793725 3.2745 12.5
+pair_coeff      3 5 lj/cut 0.0513809 2.84464 12.5
+pair_coeff      4 4 lj/cut 0.105 3.43085 12.5
+pair_coeff      4 5 lj/cut 0.0679706 3.00099 12.5
+pair_coeff      5 5 lj/cut 0.044 2.57113 12.5
+pair_coeff      * * coul/long
+
+neighbor        2.0 bin
+neigh_modify    every 1 delay 0 check yes
+#-# neighbor        2.0 bin
+#-# neigh_modify    every 1 delay 0 check yes
+timestep        ${dt}
+
+#======================================= Energy minimization ==============================================#
+#dump            Dump_min all custom 100000 force.dump id type mol x y z fx fy fz
+thermo          100
+thermo_style    custom step pe etotal press
+
+min_style       cg #hftn
+minimize        0.0 1.0e-8 4000000 4000000
+
+write_data      data.CALF-20_min pair ij
+#undump          Dump_min
+#======================================= Energy minimization ==============================================#
+
+restart         ${rstrt_freq} restrt.%.1   restrt.%.2  fileper 4 
+
+velocity        all create $t 90675 mom yes rot yes dist gaussian
+reset_timestep	0
+
+#==================================== 1st equilibrium run: NPT 1 ns =======================================#
+
+#dump            Dump_trj all xyz ${dump_for_trj_show} CALF-20_lammpstrj.xyz 
+#dump_modify     Dump_trj sort id element Zn N O C H
+
+dump            Dump_trj all custom ${dump_for_trj_show} CALF-20.lammpstrj id type x y z fx fy fz vx vy vz
+dump_modify     Dump_trj sort id 
+
+fix		        NVE_run all nve 
+#fix		        NPT_run all npt temp $t $T $(100.0*dt) iso ${Pstart} ${Pstop} $(1000.0*dt)
+thermo_style    custom step v_TimePs temp press pe ke etotal 
+thermo          ${W}
+
+#fix             LatParm all print ${W} "${Xlo} ${Xhi} ${Ylo} ${Yhi} ${Zlo} ${Zhi} ${XY} ${XZ} ${YZ} ${Vol}" file LatticeParameter.txt screen no title "#xlo xhi ylo yhi zlo zhi xy xz yz vol"
+
+run		        ${eql_run} #every 100 NULL
+
+## write NPT data ##
+write_data      data.nve.CALF-20_1ns pair ij
+#==================================== 1st equilibrium run: NPT 1 ns =======================================#
+
+undump          Dump_trj
+unfix           NVE_run
+#unfix           LatParm
+
